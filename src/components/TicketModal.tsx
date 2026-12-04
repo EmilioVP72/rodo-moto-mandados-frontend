@@ -5,6 +5,7 @@ import {
   buildWhatsAppDispatchMessage,
   generateWhatsAppLink,
   updateOrderInDb,
+  confirmOrderReception,
   getLocalStoredRestaurants,
 } from '../services/db';
 import { dispatchIntegrationEvent } from '../services/integrationApi';
@@ -155,6 +156,7 @@ export const TicketModal: React.FC<TicketModalProps> = ({
   const [isSubmittingRating, setIsSubmittingRating] = useState(false);
   const [ratingSaved, setRatingSaved] = useState(!!(order?.rating || order?.riderRating));
   const [receptionConfirmed, setReceptionConfirmed] = useState(!!order?.receptionConfirmed);
+  const [confirmingReception, setConfirmingReception] = useState(false);
 
   // Firma digital simple o foto de evidencia de entrega
   const [showSignaturePanel, setShowSignaturePanel] = useState(false);
@@ -304,6 +306,15 @@ export const TicketModal: React.FC<TicketModalProps> = ({
         deliveryConfirmedBySignature: true,
         deliverySignatureAt: now,
       });
+      const customerCanConfirm = !isAdmin && !isRiderMode &&
+        ['en_camino', 'afuera_del_domicilio'].includes(order.status) &&
+        !order.arrivalTimeoutNotifiedAt &&
+        (order.status !== 'afuera_del_domicilio' || timeLeft > 0);
+      if (signatureMode === 'foto' && photoUrl && customerCanConfirm) {
+        const deliveredOrder = await confirmOrderReception(order.id);
+        onOrderUpdated?.(deliveredOrder);
+        setReceptionConfirmed(true);
+      }
       setProofSavedBanner(true);
       setShowSignaturePanel(false);
       vibrateSuccess();
@@ -312,6 +323,22 @@ export const TicketModal: React.FC<TicketModalProps> = ({
       onShowToast?.(err instanceof Error ? err.message : 'No se pudo guardar la evidencia.');
     } finally {
       setSavingProof(false);
+    }
+  };
+
+  const handleConfirmReception = async () => {
+    if (!order || confirmingReception) return;
+    setConfirmingReception(true);
+    try {
+      const updated = await confirmOrderReception(order.id);
+      onOrderUpdated?.(updated);
+      setReceptionConfirmed(true);
+      vibrateSuccess();
+      onShowToast?.('Recepción confirmada. El pedido quedó marcado como entregado.');
+    } catch (err) {
+      onShowToast?.(err instanceof Error ? err.message : 'No se pudo confirmar la recepción.');
+    } finally {
+      setConfirmingReception(false);
     }
   };
 
@@ -475,10 +502,14 @@ _RODO Moto Mandados · Despacho San Miguel_`;
     if (notifyingOutside || !canNotifyOutside) return;
     setNotifyingOutside(true);
     try {
-      await notifyCustomerArrival(order.id);
-      setTimeLeft(600);
+      const updated = await notifyCustomerArrival(order.id);
+      const remainingSeconds = Math.max(0, Math.floor((new Date(updated.arrivalExpiresAt || '').getTime() - Date.now()) / 1000));
+      setTimeLeft(Number.isFinite(remainingSeconds) ? remainingSeconds : 0);
+      onOrderUpdated?.(updated);
       vibrateSuccess();
-      const msg = 'Aviso enviado al cliente. 10 min de tolerancia activados.';
+      const msg = order.status === 'afuera_del_domicilio'
+        ? 'Aviso reenviado al cliente. El plazo original de 10 minutos se mantiene.'
+        : 'Aviso enviado al cliente. Comenzaron 10 minutos de tolerancia.';
       onShowToast?.(msg);
       showSystemToast({ message: msg, tone: 'success' });
       dispatchIntegrationEvent('order.status_changed', {
@@ -602,10 +633,36 @@ _RODO Moto Mandados · Despacho San Miguel_`;
                 Tiempo de tolerancia expirado.
               </p>
             )}
+            {order.arrivalTimeoutNotifiedAt && (
+              <div role="alert" className="rounded-xl border border-red-200 bg-white p-3 text-left text-xs font-semibold text-red-950 shadow-sm">
+                Tu repartidor esperó durante los 10 minutos establecidos, pero no fue posible entregarte tu pedido. Debido al tiempo de espera, tuvo que continuar con otras entregas. Lamentamos informarte que ya no será posible realizar una nueva entrega de este pedido. Gracias por tu comprensión.
+                {order.paymentMethod === 'transferencia' && (
+                  <p className="mt-2 border-t border-red-100 pt-2 font-black">Si pagaste por transferencia, conserva este aviso y contacta a soporte para dar seguimiento a tu pago.</p>
+                )}
+              </div>
+            )}
           </div>
         )}
 
         {/* CANAL OFICIAL DE ATENCIÓN CON EL PEDIDO (solo cliente/admin) */}
+        {!isRiderMode && !isAdmin &&
+          ['en_camino', 'afuera_del_domicilio'].includes(order.status) &&
+          !receptionConfirmed && !order.arrivalTimeoutNotifiedAt &&
+          (order.status !== 'afuera_del_domicilio' || timeLeft > 0) && (
+            <div className="border-b border-emerald-200 bg-emerald-50 p-3 text-center">
+              <p className="mb-2 text-xs font-bold text-emerald-950">¿Ya recibiste tu pedido? Confírmalo para cerrar la entrega.</p>
+              <button
+                type="button"
+                onClick={() => void handleConfirmReception()}
+                disabled={confirmingReception}
+                className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-black text-white shadow-sm transition hover:bg-emerald-700 disabled:cursor-wait disabled:opacity-60"
+              >
+                <CheckCircle2 className="h-4 w-4" />
+                {confirmingReception ? 'Confirmando…' : 'Confirmar que recibí mi pedido'}
+              </button>
+            </div>
+          )}
+
         {!isRiderMode && (
           <div className="bg-emerald-50 border-b border-emerald-200 p-3 px-4 flex items-center justify-between gap-2">
             <div className="min-w-0">
@@ -830,7 +887,7 @@ _RODO Moto Mandados · Despacho San Miguel_`;
                     : notifyingOutside
                     ? 'Enviando aviso...'
                     : order.status === 'afuera_del_domicilio'
-                    ? 'Reenviar aviso: ¡Estoy afuera! (10 min)'
+                    ? 'Reenviar aviso (el plazo original se mantiene)'
                     : 'Avisar al cliente: ¡Estoy afuera! (10 min)'}
                 </span>
               </button>
@@ -1177,7 +1234,8 @@ _RODO Moto Mandados · Despacho San Miguel_`;
             )}
 
             {/* Evidencia de Firma / Foto de Entrega */}
-            {!isRiderMode && (['asignado', 'recolectado', 'en_camino', 'afuera_del_domicilio', 'entregado'] as string[]).includes(order.status) && (
+            {!isRiderMode && (['asignado', 'recolectado', 'en_camino', 'afuera_del_domicilio', 'entregado'] as string[]).includes(order.status) &&
+              (isAdmin || (!order.arrivalTimeoutNotifiedAt && (order.status !== 'afuera_del_domicilio' || timeLeft > 0))) && (
               <div className="my-3 bg-slate-50 border border-slate-200 rounded-2xl p-3 space-y-2.5 text-left">
                 <div className="flex flex-wrap gap-2">
                   <button

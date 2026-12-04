@@ -8,6 +8,7 @@
 
 import { Order, PartnerLocal } from '../types';
 import { updateOrderInDb } from './db';
+import { notifyCustomerArrival } from './riders';
 
 export interface WebhookConfig {
   id: string;
@@ -112,18 +113,15 @@ export async function externalUpdateOrderStatus(
   notes?: string
 ): Promise<{ success: boolean; message: string }> {
   try {
+    if (newStatus === 'afuera_del_domicilio') {
+      await notifyCustomerArrival(orderId);
+      return { success: true, message: `Aviso de llegada enviado para la orden ${orderId}` };
+    }
+
     const updates: Partial<Order> = {
       status: newStatus,
       updatedAt: new Date().toISOString(),
     };
-
-    if (newStatus === 'afuera_del_domicilio') {
-      const now = new Date();
-      const expires = new Date(now.getTime() + 10 * 60 * 1000); // 10 minutos
-      updates.arrivalNotifiedAt = now.toISOString();
-      updates.arrivalExpiresAt = expires.toISOString();
-      updates.customerNotifiedOutside = true;
-    }
 
     if (notes) {
       updates.deliveryNotes = notes;

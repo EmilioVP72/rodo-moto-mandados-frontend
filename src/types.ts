@@ -252,6 +252,7 @@ export interface Order {
   // Notificación de repartidor afuera y cuenta regresiva de 10 minutos:
   arrivalNotifiedAt?: string;
   arrivalExpiresAt?: string; // timestamp límite (+10 minutos)
+  arrivalTimeoutNotifiedAt?: string;
   customerNotifiedOutside?: boolean;
 
   cancellationDebtAmount?: number;

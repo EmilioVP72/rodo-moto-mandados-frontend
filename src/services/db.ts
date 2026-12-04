@@ -353,6 +353,14 @@ export async function updateOrderInDb(orderId: string, updates: Partial<Order> &
   );
 }
 
+export async function confirmOrderReception(orderId: string): Promise<Order> {
+  const updated = await apiFetch<Order>(`/api/orders/${encodeURIComponent(orderId)}/confirm-reception`, {
+    method: 'POST',
+  });
+  applyConfirmedOrderUpdate(updated);
+  return updated;
+}
+
 export async function createOrdersBatchInDb(orders: Order[]): Promise<void> {
   try {
     const existing = getLocalStoredOrders();

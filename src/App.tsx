@@ -748,11 +748,12 @@ export default function App() {
       customerId: string;
       assignedRiderName?: string;
       arrivalNotifiedAt?: string;
+      notificationSentAt?: string;
     }) => {
       if (viewerRole !== 'customer' || !currentUser || payload.customerId !== currentUser.id) {
         return;
       }
-      const marker = payload.arrivalNotifiedAt || new Date().toISOString();
+      const marker = payload.notificationSentAt || payload.arrivalNotifiedAt || new Date().toISOString();
       if (notifiedArrivals.get(payload.id) === marker) return;
       notifiedArrivals.set(payload.id, marker);
 
@@ -869,6 +870,31 @@ export default function App() {
       assignedRiderName?: string;
       arrivalNotifiedAt?: string;
     }>('order:arrival-alert', triggerCustomerArrivalAlert);
+
+    const notifiedArrivalTimeouts = new Set<string>();
+    const unsubArrivalTimeout = onSocketEvent<{
+      id: string;
+      folio: string;
+      customerId: string;
+      paymentMethod?: string;
+      paymentStatus?: string;
+      arrivalTimeoutNotifiedAt?: string;
+      message: string;
+    }>('order:arrival-timeout', (payload) => {
+      if (viewerRole !== 'customer' || !currentUser || payload.customerId !== currentUser.id || notifiedArrivalTimeouts.has(payload.id)) return;
+      notifiedArrivalTimeouts.add(payload.id);
+      dispatchRodoNotification('No fue posible completar tu entrega', payload.message, {
+        scopeKey: notificationScopeKey,
+        audience: 'customer',
+        orderId: payload.id,
+        folio: payload.folio,
+        tag: `rodo-arrival-timeout-${payload.id}`,
+        type: 'urgent',
+        playSound: true,
+      });
+      setUnreadNotifsCount((previous) => previous + 1);
+      showSystemToast({ message: `Pedido #${payload.folio}: ${payload.message}`, tone: 'warning', durationMs: 10000 });
+    });
 
     const unsubRestaurantStatus = onSocketEvent<{
       id: string;
@@ -994,6 +1020,7 @@ export default function App() {
       unsubAdminNewOrder();
       unsubAdminDelivered();
       unsubArrivalAlert();
+      unsubArrivalTimeout();
       unsubRestaurantStatus();
       unsubscribe();
     };
@@ -1439,21 +1466,26 @@ export default function App() {
 
       {activeCustomerOrder && (
         <section className={`mx-auto mt-3 w-[calc(100%-1.5rem)] max-w-6xl rounded-2xl border p-3.5 shadow-sm sm:mt-4 sm:p-4 ${
-          activeCustomerOrder.status === 'afuera_del_domicilio'
+          activeCustomerOrder.arrivalTimeoutNotifiedAt
+            ? 'border-red-300 bg-red-50 text-red-950 dark:border-red-700 dark:bg-red-950/50 dark:text-red-100'
+            : activeCustomerOrder.status === 'afuera_del_domicilio'
             ? 'border-amber-300 bg-amber-50 text-amber-950 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100'
             : 'border-red-200 bg-white text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white'
         }`}>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex min-w-0 items-center gap-3">
-              <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${activeCustomerOrder.status === 'afuera_del_domicilio' ? 'bg-amber-200 text-amber-900 dark:bg-amber-900 dark:text-amber-200' : 'bg-red-50 text-[#ed0718] dark:bg-red-950/50'}`}>
-                {activeCustomerOrder.status === 'afuera_del_domicilio' ? <AlertCircle className="h-5 w-5" /> : <PackageCheck className="h-5 w-5" />}
+              <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${activeCustomerOrder.arrivalTimeoutNotifiedAt ? 'bg-red-200 text-red-900 dark:bg-red-900 dark:text-red-200' : activeCustomerOrder.status === 'afuera_del_domicilio' ? 'bg-amber-200 text-amber-900 dark:bg-amber-900 dark:text-amber-200' : 'bg-red-50 text-[#ed0718] dark:bg-red-950/50'}`}>
+                {activeCustomerOrder.arrivalTimeoutNotifiedAt || activeCustomerOrder.status === 'afuera_del_domicilio' ? <AlertCircle className="h-5 w-5" /> : <PackageCheck className="h-5 w-5" />}
               </span>
               <div className="min-w-0">
-                <p className="text-[10px] font-black uppercase tracking-wider opacity-70">{activeCustomerOrder.status === 'afuera_del_domicilio' ? '¡Tu repartidor está afuera!' : 'Pedido en curso'}</p>
+                <p className="text-[10px] font-black uppercase tracking-wider opacity-70">{activeCustomerOrder.arrivalTimeoutNotifiedAt ? 'No fue posible completar la entrega' : activeCustomerOrder.status === 'afuera_del_domicilio' ? '¡Tu repartidor está afuera!' : 'Pedido en curso'}</p>
                 <p className="truncate text-sm font-black">{activeCustomerOrder.restaurantName} <span className="font-mono text-xs font-bold opacity-70">· #{activeCustomerOrder.folio}</span></p>
-                <p className="text-xs font-semibold opacity-75">{activeCustomerOrder.status === 'afuera_del_domicilio' ? 'Sal a recibir tu pedido; hay 10 minutos de tolerancia.' : activeCustomerOrder.status === 'en_camino' ? 'Tu pedido va en camino.' : activeCustomerOrder.status === 'en_preparacion' ? 'Tu pedido está en preparación.' : 'Tu pedido fue recibido y está en proceso.'}</p>
+                <p className="text-xs font-semibold opacity-90">{activeCustomerOrder.arrivalTimeoutNotifiedAt ? 'Tu repartidor esperó durante los 10 minutos establecidos, pero no fue posible entregarte tu pedido. Debido al tiempo de espera, tuvo que continuar con otras entregas. Lamentamos informarte que ya no será posible realizar una nueva entrega de este pedido. Gracias por tu comprensión.' : activeCustomerOrder.status === 'afuera_del_domicilio' ? 'Sal a recibir tu pedido; hay 10 minutos de tolerancia.' : activeCustomerOrder.status === 'en_camino' ? 'Tu pedido va en camino.' : activeCustomerOrder.status === 'en_preparacion' ? 'Tu pedido está en preparación.' : 'Tu pedido fue recibido y está en proceso.'}</p>
               </div>
             </div>
+            {activeCustomerOrder.arrivalTimeoutNotifiedAt && activeCustomerOrder.paymentMethod === 'transferencia' && (
+              <p className="w-full text-xs font-black">Si pagaste por transferencia, conserva este aviso y contacta a soporte para dar seguimiento a tu pago.</p>
+            )}
             <button type="button" onClick={() => setViewingTicketOrder(activeCustomerOrder)} className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-[#ed0718] px-4 py-2 text-xs font-black text-white shadow-sm transition hover:bg-[#c90012]">
               <Receipt className="h-4 w-4" /> Ver ticket
             </button>
