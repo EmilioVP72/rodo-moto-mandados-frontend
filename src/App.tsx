@@ -75,6 +75,7 @@ import {
   Heart,
   ShoppingBag,
   Receipt,
+  PackageCheck,
   Headphones,
   MapPin,
   CheckCircle,
@@ -1278,6 +1279,13 @@ export default function App() {
     return orders.filter((o) => o.customerId === currentUser.id);
   }, [orders, currentUser, isAdminLoggedIn]);
 
+  const activeCustomerOrder = useMemo(() => {
+    if (isAdminLoggedIn) return null;
+    return myOrders
+      .filter((order) => !['entregado', 'cancelado', 'cancelado_con_deuda'].includes(order.status))
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())[0] || null;
+  }, [myOrders, isAdminLoggedIn]);
+
   const handleSelectCategoryWithHighlight = (catName: string) => {
     setSelectedCategory(catName);
     setHighlightedCatalog(true);
@@ -1390,30 +1398,6 @@ export default function App() {
         </div>
       )}
 
-      {/* Alerta de Urgencia: Repartidor Afuera del Domicilio (solo para el cliente dueño de esa orden) */}
-      {!isAdminLoggedIn && currentUser && myOrders.some((o) => o.status === 'afuera_del_domicilio') && (
-        <div className="bg-[#ed0718] text-white px-4 py-3 text-xs font-black flex flex-wrap items-center justify-between gap-2.5 shadow-lg border-b-2 border-red-900">
-          <div className="flex items-center gap-2">
-            <AlertCircle className="w-5 h-5 text-amber-300 shrink-0" />
-            <div>
-              <span className="text-sm uppercase tracking-wide block">¡Tu repartidor está afuera!</span>
-              <span className="text-[11px] text-white/90 font-normal">
-                Sal a recibir tu pedido (10 min de tolerancia).
-              </span>
-            </div>
-          </div>
-          <button
-            onClick={() => {
-              const activeOrder = myOrders.find((o) => o.status === 'afuera_del_domicilio');
-              if (activeOrder) setViewingTicketOrder(activeOrder);
-            }}
-            className="bg-white text-[#ed0718] hover:bg-gray-100 px-3.5 py-1.5 rounded-xl font-black text-xs shadow-md transition cursor-pointer"
-          >
-            Ver ticket
-          </button>
-        </div>
-      )}
-
       {/* 1. Cabecera Principal RODO (Limpia para Clientes, con Modo Obscuro, Idioma ES/EN y Autocompletar) */}
       <CustomerHeader
         activeSection={activeSection}
@@ -1452,6 +1436,30 @@ export default function App() {
           handleSelectCategoryWithHighlight(category);
         }}
       />
+
+      {activeCustomerOrder && (
+        <section className={`mx-auto mt-3 w-[calc(100%-1.5rem)] max-w-6xl rounded-2xl border p-3.5 shadow-sm sm:mt-4 sm:p-4 ${
+          activeCustomerOrder.status === 'afuera_del_domicilio'
+            ? 'border-amber-300 bg-amber-50 text-amber-950 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100'
+            : 'border-red-200 bg-white text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white'
+        }`}>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-3">
+              <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${activeCustomerOrder.status === 'afuera_del_domicilio' ? 'bg-amber-200 text-amber-900 dark:bg-amber-900 dark:text-amber-200' : 'bg-red-50 text-[#ed0718] dark:bg-red-950/50'}`}>
+                {activeCustomerOrder.status === 'afuera_del_domicilio' ? <AlertCircle className="h-5 w-5" /> : <PackageCheck className="h-5 w-5" />}
+              </span>
+              <div className="min-w-0">
+                <p className="text-[10px] font-black uppercase tracking-wider opacity-70">{activeCustomerOrder.status === 'afuera_del_domicilio' ? '¡Tu repartidor está afuera!' : 'Pedido en curso'}</p>
+                <p className="truncate text-sm font-black">{activeCustomerOrder.restaurantName} <span className="font-mono text-xs font-bold opacity-70">· #{activeCustomerOrder.folio}</span></p>
+                <p className="text-xs font-semibold opacity-75">{activeCustomerOrder.status === 'afuera_del_domicilio' ? 'Sal a recibir tu pedido; hay 10 minutos de tolerancia.' : activeCustomerOrder.status === 'en_camino' ? 'Tu pedido va en camino.' : activeCustomerOrder.status === 'en_preparacion' ? 'Tu pedido está en preparación.' : 'Tu pedido fue recibido y está en proceso.'}</p>
+              </div>
+            </div>
+            <button type="button" onClick={() => setViewingTicketOrder(activeCustomerOrder)} className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-[#ed0718] px-4 py-2 text-xs font-black text-white shadow-sm transition hover:bg-[#c90012]">
+              <Receipt className="h-4 w-4" /> Ver ticket
+            </button>
+          </div>
+        </section>
+      )}
 
 
       <main className="max-w-6xl mx-auto px-3 sm:px-6 pt-3.5 sm:pt-5 space-y-5 sm:space-y-6">

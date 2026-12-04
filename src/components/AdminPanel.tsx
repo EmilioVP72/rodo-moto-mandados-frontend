@@ -248,6 +248,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     return a.name.localeCompare(b.name, 'es');
   });
   const [assigningOrderId, setAssigningOrderId] = useState<string | null>(null);
+  const [changingStatusOrderId, setChangingStatusOrderId] = useState<string | null>(null);
   const [feedbackNotice, setFeedbackNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [editingDishUrlItem, setEditingDishUrlItem] = useState<{ id: string; url: string } | null>(null);
 
@@ -1099,8 +1100,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       showFeedback('Abre el ticket y asigna primero una cuenta de repartidor.', 'error');
       return;
     }
-    await updateOrderInDb(orderId, { status: newStatus });
-    logAdminAction(
+    setChangingStatusOrderId(orderId);
+    try {
+      await updateOrderInDb(orderId, { status: newStatus });
+      logAdminAction(
       'cambio_estatus',
       `Orden ${targetOrder?.folio || orderId} cambió de estado a "${newStatus}"`,
       'edsoncruz14999@gmail.com',
@@ -1109,7 +1112,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       targetOrder?.status,
       newStatus
     );
-    await onRefreshData();
+      await onRefreshData();
+      showFeedback('Estado del pedido actualizado.');
+    } catch (error) {
+      showFeedback(error instanceof Error ? error.message : 'No se pudo actualizar el estado del pedido.', 'error');
+    } finally {
+      setChangingStatusOrderId(null);
+    }
   };
 
   // Validar transferencia bancaria manualmente
@@ -1841,6 +1850,54 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                             </div>
                           </div>
                         </div>
+
+                        {/* Estado actual y acciones rápidas permitidas por el servidor */}
+                        {(() => {
+                          const statusLabels: Partial<Record<Order['status'], string>> = {
+                            nuevo: 'Recibido',
+                            en_preparacion: 'En preparación',
+                            asignado: 'Repartidor asignado',
+                            recolectado: 'Pedido recogido',
+                            en_camino: 'En camino',
+                            afuera_del_domicilio: 'Repartidor afuera',
+                            entregado: 'Entregado',
+                            cancelado: 'Cancelado',
+                            cancelado_con_deuda: 'Cancelado con adeudo',
+                            pendiente_cotizacion: 'Pendiente de cotización',
+                          };
+                          const quickStatuses: Order['status'][] = ['en_preparacion', 'asignado', 'recolectado', 'en_camino'];
+                          const nextStatuses = ((order.adminNextStatuses || []) as Order['status'][])
+                            .filter((status) => quickStatuses.includes(status));
+                          const isChanging = changingStatusOrderId === order.id;
+                          return (
+                            <div className="my-3 rounded-xl border border-slate-200 bg-slate-50 p-3 dark:border-slate-700 dark:bg-slate-900/70">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex items-center gap-2 text-xs">
+                                  <span className="font-black uppercase tracking-wide text-slate-500 dark:text-slate-400">Estado</span>
+                                  <span className="rounded-lg bg-white px-2.5 py-1 font-black text-slate-900 shadow-xs dark:bg-slate-800 dark:text-white">
+                                    {statusLabels[order.status] || order.status.replace(/_/g, ' ')}
+                                  </span>
+                                </div>
+                                <div className="flex flex-wrap gap-1.5">
+                                  {nextStatuses.map((nextStatus) => (
+                                    <button
+                                      key={nextStatus}
+                                      type="button"
+                                      disabled={isChanging}
+                                      onClick={() => void handleStatusChange(order.id, nextStatus)}
+                                      className="rounded-lg bg-[#ed0718] px-3 py-1.5 text-[11px] font-black text-white transition hover:bg-[#c90012] disabled:cursor-wait disabled:opacity-60"
+                                    >
+                                      {isChanging ? 'Guardando…' : `Marcar: ${statusLabels[nextStatus] || nextStatus.replace(/_/g, ' ')}`}
+                                    </button>
+                                  ))}
+                                  {nextStatuses.length === 0 && !['entregado', 'cancelado', 'cancelado_con_deuda'].includes(order.status) && (
+                                    <span className="text-[11px] font-semibold text-slate-500">Continúa desde la asignación o el ticket.</span>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })()}
 
                         {/* Barra de Acciones Organizada y Clara */}
                         {(() => {
