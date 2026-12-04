@@ -669,12 +669,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
                       <div>
                         <label className="block text-[11px] font-black text-gray-700 mb-1">
-                          Nueva Contraseña (mínimo 6 caracteres) *
+                          Nueva Contraseña (mínimo 8 caracteres) *
                         </label>
                         <input
                           type="password"
                           required
-                          minLength={6}
+                          minLength={8}
                           value={resetNewPassword}
                           onChange={(e) => setResetNewPassword(e.target.value)}
                           placeholder="••••••••"
